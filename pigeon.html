@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Flappy Pigeon - STAPLE Chengdu</title>
+    <style>
+        body { margin: 0; padding: 0; background: #222; font-family: 'Helvetica', sans-serif; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; color: white; }
+        canvas { background: #70c5ce; border: 4px solid #fff; box-shadow: 0 0 20px rgba(0,0,0,0.5); max-width: 100%; max-height: 80vh; }
+        #ui-layer { position: absolute; text-align: center; background: rgba(0,0,0,0.8); padding: 20px; border-radius: 10px; z-index: 10; width: 80%; max-width: 300px; }
+        input { padding: 10px; margin: 10px 0; width: 80%; border: none; border-radius: 5px; }
+        button { padding: 10px 20px; background: #ff5500; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        #leaderboard { margin-top: 15px; font-size: 14px; text-align: left; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <h2 id="title">FLAPPY PIGEON</h2>
+        <div id="login-form">
+            <p>输入你的潮流代号</p>
+            <input type="text" id="playerName" placeholder="Your Name" maxlength="10">
+            <br>
+            <button onclick="startGame()">开始飞行</button>
+        </div>
+        <div id="game-over" class="hidden">
+            <h2 style="color: #ff5500;">GAME OVER</h2>
+            <p id="final-score"></p>
+            <button onclick="restartGame()">再试一次</button>
+        </div>
+        <div id="leaderboard">
+            <p style="text-align:center; border-bottom: 1px solid #444;">🏆 巅峰排行榜</p>
+            <div id="leaderboard-list"></div>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas" width="360" height="600"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const uiLayer = document.getElementById('ui-layer');
+        const leaderboardList = document.getElementById('leaderboard-list');
+        
+        let bird, pipes, score, gameActive, playerName;
+        let gravity = 0.25, jump = -4.5;
+
+        // 初始化/读取排行榜
+        let highScores = JSON.parse(localStorage.getItem('staple_pigeon_scores')) || [];
+
+        function updateLeaderboard() {
+            leaderboardList.innerHTML = highScores
+                .slice(0, 5)
+                .map((s, i) => `<div>${i+1}. ${s.name}: ${s.score}分</div>`)
+                .join('');
+        }
+
+        function saveScore(newScore) {
+            highScores.push({ name: playerName, score: newScore });
+            highScores.sort((a, b) => b.score - a.score);
+            highScores = highScores.slice(0, 5); // 只留前五
+            localStorage.setItem('staple_pigeon_scores', JSON.stringify(highScores));
+            updateLeaderboard();
+        }
+
+        function startGame() {
+            const nameInput = document.getElementById('playerName').value;
+            if (!nameInput) return alert("请输入代号！");
+            playerName = nameInput;
+            document.getElementById('login-form').classList.add('hidden');
+            uiLayer.classList.add('hidden');
+            initGame();
+        }
+
+        function initGame() {
+            bird = { x: 50, y: 300, v: 0 };
+            pipes = [];
+            score = 0;
+            gameActive = true;
+            animate();
+        }
+
+        function restartGame() {
+            document.getElementById('game-over').classList.add('hidden');
+            uiLayer.classList.add('hidden');
+            initGame();
+        }
+
+        function animate() {
+            if (!gameActive) return;
+
+            // 物理
+            bird.v += gravity;
+            bird.y += bird.v;
+
+            // 背景绘制
+            ctx.fillStyle = "#70c5ce";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 绘制鸽子
+            ctx.fillStyle = "white";
+            ctx.beginPath();
+            ctx.ellipse(bird.x, bird.y, 15, 12, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 障碍物处理
+            if (pipes.length === 0 || pipes[pipes.length-1].x < canvas.width - 180) {
+                let h = Math.random() * (canvas.height - 250) + 50;
+                pipes.push({ x: canvas.width, top: h, passed: false });
+            }
+
+            ctx.fillStyle = "#333";
+            for (let i = pipes.length - 1; i >= 0; i--) {
+                pipes[i].x -= 2.5;
+                ctx.fillRect(pipes[i].x, 0, 50, pipes[i].top);
+                ctx.fillRect(pipes[i].x, pipes[i].top + 140, 50, canvas.height);
+
+                if (bird.x + 10 > pipes[i].x && bird.x - 10 < pipes[i].x + 50) {
+                    if (bird.y - 10 < pipes[i].top || bird.y + 10 > pipes[i].top + 140) gameOver();
+                }
+
+                if (!pipes[i].passed && pipes[i].x < bird.x) {
+                    score++;
+                    pipes[i].passed = true;
+                }
+                if (pipes[i].x < -50) pipes.splice(i, 1);
+            }
+
+            if (bird.y > canvas.height || bird.y < 0) gameOver();
+
+            ctx.fillStyle = "white";
+            ctx.font = "bold 24px Arial";
+            ctx.fillText(`SCORE: ${score}`, 20, 40);
+
+            requestAnimationFrame(animate);
+        }
+
+        function gameOver() {
+            gameActive = false;
+            saveScore(score);
+            document.getElementById('final-score').innerText = `${playerName} 的最终得分: ${score}`;
+            document.getElementById('game-over').classList.remove('hidden');
+            uiLayer.classList.remove('hidden');
+        }
+
+        // 操作监听（兼容手机点击和空格）
+        const handleJump = () => { if (gameActive) bird.v = jump; };
+        window.addEventListener('keydown', (e) => { if(e.code === 'Space') handleJump(); });
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handleJump(); });
+        canvas.addEventListener('mousedown', handleJump);
+
+        updateLeaderboard();
+    </script>
+</body>
+</html>
